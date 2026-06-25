@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aether — Secure Personal Concierge</title>
+  <!-- Google Fonts: Outfit (headings) and Inter (body) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Toast Notification Overlay -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Master Lock / Setup Passphrase Overlay (if vault is locked/uninitialized) -->
+  <div id="vault-auth-modal" class="auth-overlay">
+    <div class="glass-card auth-card">
+      <div class="auth-header">
+        <div class="auth-logo">🪐 AETHER</div>
+        <h2 id="auth-title">Initialize Secure Vault</h2>
+        <p id="auth-description">Enter a master passphrase to derive your local AES-256 GCM encryption key.</p>
+      </div>
+      <form id="auth-form" onsubmit="event.preventDefault();">
+        <div class="input-group">
+          <input type="password" id="master-passphrase" placeholder="••••••••••••••••" required autocomplete="current-password">
+          <span class="password-toggle" id="toggle-auth-pwd">👁️</span>
+        </div>
+        <div class="auth-actions">
+          <button type="submit" id="auth-submit-btn" class="glow-btn">Initialize Vault</button>
+        </div>
+      </form>
+      <div class="auth-footer">
+        <p>⚠️ All encryption occurs in your browser. Leaving this blank or forgetting it will lock you out of your sensitive data forever.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-container">
+    
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar glass-card">
+      <div class="logo">
+        <span class="logo-icon">🪐</span>
+        <span class="logo-text">Aether</span>
+      </div>
+
+      <!-- Vault Security Status Indicator -->
+      <div id="vault-status-indicator" class="vault-status-badge locked">
+        <span class="status-dot"></span>
+        <span class="status-text">Vault Locked</span>
+      </div>
+
+      <nav class="nav-links">
+        <button class="nav-item active" data-tab="dashboard">
+          <span class="nav-icon">🔒</span>
+          <span>Security Vault</span>
+        </button>
+        <button class="nav-item" data-tab="planner">
+          <span class="nav-icon">📅</span>
+          <span>Daily Planner</span>
+        </button>
+        <button class="nav-item" data-tab="travel">
+          <span class="nav-icon">✈️</span>
+          <span>Travel Concierge</span>
+        </button>
+        <button class="nav-item" data-tab="chat">
+          <span class="nav-icon">💬</span>
+          <span>AI Concierge</span>
+        </button>
+      </nav>
+
+      <!-- Sidebar Footer Controls -->
+      <div class="sidebar-footer">
+        <button id="lock-vault-btn" class="side-btn secondary-btn" disabled>
+          <span>🔒 Lock Vault</span>
+        </button>
+        <div class="backup-restore-group">
+          <button id="backup-btn" class="side-btn mini-btn" title="Export Backup JSON">📤 Backup</button>
+          <button id="restore-btn" class="side-btn mini-btn" title="Import Backup JSON">📥 Restore</button>
+          <input type="file" id="restore-file-input" accept=".json" style="display: none;">
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      
+      <!-- ================= TABS ================= -->
+
+      <!-- TAB 1: Security Vault Dashboard -->
+      <section id="tab-dashboard" class="tab-pane active">
+        <header class="section-header">
+          <div>
+            <h1>Security Vault</h1>
+            <p>End-to-end encrypted notes and credentials stored strictly in your browser.</p>
+          </div>
+          <div class="vault-controls-header">
+            <div class="auto-lock-select">
+              <label for="auto-lock-timer">Auto-lock:</label>
+              <select id="auto-lock-timer">
+                <option value="60000">1 Minute</option>
+                <option value="300000" selected>5 Minutes</option>
+                <option value="900000">15 Minutes</option>
+                <option value="0">Never</option>
+              </select>
+            </div>
+            <button id="add-vault-item-btn" class="glow-btn">＋ New Secret Note</button>
+          </div>
+        </header>
+
+        <!-- Unlocked Vault View -->
+        <div id="vault-unlocked-content" class="vault-unlocked-grid">
+          <!-- Note list will be populated dynamically -->
+          <div id="vault-notes-list" class="notes-grid"></div>
+        </div>
+
+        <!-- Create/Edit Vault Item Dialog Overlay -->
+        <div id="vault-item-modal" class="modal-overlay">
+          <div class="glass-card modal-card">
+            <h3>Add Encrypted Note</h3>
+            <form id="vault-item-form" onsubmit="event.preventDefault();">
+              <div class="form-group">
+                <label for="vault-note-title">Title</label>
+                <input type="text" id="vault-note-title" placeholder="e.g. WiFi Password / Private Key" required>
+              </div>
+              <div class="form-group">
+                <label for="vault-note-category">Category</label>
+                <select id="vault-note-category">
+                  <option value="Credential">Credential</option>
+                  <option value="Secure Note" selected>Secure Note</option>
+                  <option value="Finance">Finance</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="vault-note-content">Decrypted Content</label>
+                <textarea id="vault-note-content" rows="6" placeholder="Write your secret notes or sensitive data here..." required></textarea>
+              </div>
+              <div class="modal-actions">
+                <button type="button" id="close-vault-modal-btn" class="side-btn secondary-btn">Cancel</button>
+                <button type="submit" class="glow-btn">Encrypt & Save</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Daily Life & Task Planner -->
+      <section id="tab-planner" class="tab-pane">
+        <header class="section-header">
+          <div>
+            <h1>Daily Planner</h1>
+            <p>Schedule your day and track your progress in real-time.</p>
+          </div>
+          <!-- Completion progress tracker widget -->
+          <div class="progress-widget glass-card">
+            <div class="progress-circle-container">
+              <svg class="progress-ring" width="60" height="60">
+                <circle class="progress-ring__circle-bg" stroke="rgba(255,255,255,0.05)" stroke-width="4" fill="transparent" r="24" cx="30" cy="30" />
+                <circle id="planner-progress-circle" class="progress-ring__circle" stroke="#14b8a6" stroke-width="4" fill="transparent" r="24" cx="30" cy="30" />
+              </svg>
+              <div id="planner-progress-text" class="progress-percentage">0%</div>
+            </div>
+            <div class="progress-details">
+              <span id="planner-progress-ratio">0 of 0 tasks</span>
+              <span class="sub-label">Completed Today</span>
+            </div>
+          </div>
+        </header>
+
+        <div class="planner-layout">
+          <!-- Task Adder Card -->
+          <div class="glass-card planner-adder-card">
+            <h3>Add Schedule Item</h3>
+            <form id="planner-add-form" onsubmit="event.preventDefault();">
+              <div class="form-row">
+                <div class="form-group flex-2">
+                  <label for="task-name">Task Description</label>
+                  <input type="text" id="task-name" placeholder="e.g. Project briefing session" required>
+                </div>
+                <div class="form-group flex-1">
+                  <label for="task-time">Time</label>
+                  <input type="time" id="task-time" required>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group flex-1">
+                  <label for="task-category">Category</label>
+                  <select id="task-category">
+                    <option value="Personal">Personal</option>
+                    <option value="Work" selected>Work</option>
+                    <option value="Travel">Travel</option>
+                    <option value="Urgent">Urgent</option>
+                  </select>
+                </div>
+                <div class="form-group action-group">
+                  <button type="submit" class="glow-btn full-width">Add Task</button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <!-- Hourly Timeline -->
+          <div class="timeline-container glass-card">
+            <div class="timeline-header">
+              <h3>Today's Timeline</h3>
+              <button id="clear-completed-tasks" class="side-btn text-btn">Clear Completed</button>
+            </div>
+            <div id="timeline-list" class="timeline-list">
+              <!-- Timeline items populated dynamically -->
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Travel & Itinerary Concierge -->
+      <section id="tab-travel" class="tab-pane">
+        <header class="section-header">
+          <div>
+            <h1>Travel Concierge</h1>
+            <p>Build travel plans, organize flight details, and keep track of packing checklists.</p>
+          </div>
+          <div class="trip-selection-bar">
+            <select id="trip-selector" class="glass-select">
+              <!-- Trips populated dynamically -->
+            </select>
+            <button id="add-trip-btn" class="glow-btn">＋ New Trip</button>
+          </div>
+        </header>
+
+        <!-- Main Travel Content Grid -->
+        <div id="active-trip-workspace" class="travel-grid">
+          
+          <!-- Column 1: Trip Itinerary Timeline -->
+          <div class="itinerary-column glass-card">
+            <div class="column-header">
+              <h3 id="itinerary-title">Itinerary Timeline</h3>
+              <button id="add-itinerary-item-btn" class="side-btn text-btn">＋ Add Item</button>
+            </div>
+            
+            <div id="itinerary-timeline-list" class="itinerary-timeline">
+              <!-- Dynamically sorted itinerary items -->
+            </div>
+          </div>
+
+          <!-- Column 2: Travel Packing checklist -->
+          <div class="packing-column glass-card">
+            <div class="column-header">
+              <h3>Packing Checklist</h3>
+            </div>
+            <form id="packing-add-form" class="packing-add-form" onsubmit="event.preventDefault();">
+              <input type="text" id="packing-item-name" placeholder="Add packing item..." required>
+              <button type="submit" class="glow-btn-mini">＋</button>
+            </form>
+            <div class="packing-progress-bar-container">
+              <div id="packing-progress-bar" class="packing-progress-bar" style="width: 0%"></div>
+            </div>
+            <div id="packing-list" class="packing-list">
+              <!-- Packing items -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Create Trip Modal -->
+        <div id="trip-modal" class="modal-overlay">
+          <div class="glass-card modal-card">
+            <h3>Create New Trip Workspace</h3>
+            <form id="trip-form" onsubmit="event.preventDefault();">
+              <div class="form-group">
+                <label for="trip-destination">Destination</label>
+                <input type="text" id="trip-destination" placeholder="e.g. Reykjavik, Iceland" required>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="trip-start-date">Start Date</label>
+                  <input type="date" id="trip-start-date" required>
+                </div>
+                <div class="form-group">
+                  <label for="trip-end-date">End Date</label>
+                  <input type="date" id="trip-end-date" required>
+                </div>
+              </div>
+              <div class="modal-actions">
+                <button type="button" id="close-trip-modal-btn" class="side-btn secondary-btn">Cancel</button>
+                <button type="submit" class="glow-btn">Create Trip</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Create Itinerary Item Modal -->
+        <div id="itinerary-item-modal" class="modal-overlay">
+          <div class="glass-card modal-card">
+            <h3>Add Itinerary Event</h3>
+            <form id="itinerary-item-form" onsubmit="event.preventDefault();">
+              <div class="form-group">
+                <label for="itinerary-description">Event / Activity Description</label>
+                <input type="text" id="itinerary-description" placeholder="e.g. Check-in, Museum visit, Flight UA12" required>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="itinerary-type">Type</label>
+                  <select id="itinerary-type">
+                    <option value="activity" selected>🎟️ Activity</option>
+                    <option value="lodging">🏨 Lodging</option>
+                    <option value="flight">✈️ Flight</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="itinerary-day">Day #</label>
+                  <input type="number" id="itinerary-day" min="1" max="30" value="1" required>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="itinerary-time">Time</label>
+                  <input type="time" id="itinerary-time" required>
+                </div>
+              </div>
+              <div class="modal-actions">
+                <button type="button" id="close-itinerary-modal-btn" class="side-btn secondary-btn">Cancel</button>
+                <button type="submit" class="glow-btn">Add Event</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: Local AI Concierge Chat -->
+      <section id="tab-chat" class="tab-pane">
+        <header class="section-header">
+          <div>
+            <h1>AI Concierge Chat</h1>
+            <p>Interact with your offline local-first companion. Get quick schedules, recipes, and travel frameworks.</p>
+          </div>
+        </header>
+
+        <div class="chat-layout glass-card">
+          <!-- Chat sidebar with templates -->
+          <div class="chat-templates-bar">
+            <h4>Quick Templates</h4>
+            <div class="template-buttons">
+              <button class="template-btn" data-template="tokyo">
+                <span class="btn-icon">🗼</span>
+                <span class="btn-label">Draft Weekend to Tokyo</span>
+              </button>
+              <button class="template-btn" data-template="morning">
+                <span class="btn-icon">🌅</span>
+                <span class="btn-label">Optimize Morning Routine</span>
+              </button>
+              <button class="template-btn" data-template="grocery">
+                <span class="btn-icon">🛒</span>
+                <span class="btn-label">Create Shopping List</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Chat dialogue window -->
+          <div class="chat-window">
+            <div id="chat-messages" class="chat-messages">
+              <!-- Chat history starts here -->
+            </div>
+            
+            <div id="chat-suggested-action-box" class="chat-action-box" style="display: none;">
+              <!-- Dynamic context Action Card -->
+            </div>
+
+            <form id="chat-input-form" class="chat-input-bar" onsubmit="event.preventDefault();">
+              <input type="text" id="chat-user-input" placeholder="Ask Aether to add a task, structure a trip, or help..." autocomplete="off">
+              <button type="submit" class="chat-send-btn">Send ⚡</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Include App Javascript logic -->
+  <script src="js/crypto.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
